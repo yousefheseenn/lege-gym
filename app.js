@@ -21,6 +21,25 @@
   let installEvt = null;
   let lastRoute = null;
 
+  /* ---------------- icons ---------------- */
+  const ICONS = {
+    plus: '<path d="M12 5.4v13.2M5.4 12h13.2"/>',
+    x: '<path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6"/>',
+    check: '<path d="M4.8 12.6l4.6 4.6L19.2 7.4"/>',
+    edit: '<path d="M4 20h3.6L19 8.6 15.4 5 4 16.4z"/><path d="M13.8 6.6l3.6 3.6"/>',
+    trash: '<path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2h9.2L17.5 7"/><path d="M10.4 10.6v5.6M13.6 10.6v5.6"/>',
+    left: '<path d="M14.5 5.5L8 12l6.5 6.5"/>',
+    right: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
+    calendar: '<rect x="3.4" y="5.4" width="17.2" height="15.2" rx="3"/><path d="M8 3.2v4.2M16 3.2v4.2"/>',
+    install: '<path d="M12 4v10.4M8 10.8l4 3.6 4-3.6M5.5 19.5h13"/>',
+    download: '<path d="M12 4v10.4M8 10.8l4 3.6 4-3.6M5.5 19.5h13"/>',
+    upload: '<path d="M12 19.5V9M8 12.6l4-3.6 4 3.6M5.5 4.5h13"/>',
+    chart: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'
+  };
+  function ic(name, cls) {
+    return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
   /* ---------------- utils ---------------- */
   const pad = n => String(n).padStart(2, '0');
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -106,25 +125,26 @@
   /* ---------------- sparkline ---------------- */
   function spark(pts) {
     if (!pts || pts.length < 2) return '';
-    const w = 300, h = 56, min = Math.min.apply(null, pts), max = Math.max.apply(null, pts);
+    const w = 300, h = 52, min = Math.min.apply(null, pts), max = Math.max.apply(null, pts);
     const span = (max - min) || 1, step = w / (pts.length - 1);
     let d = '';
     pts.forEach((v, i) => {
-      const x = (i * step).toFixed(1), y = (h - ((v - min) / span) * (h - 10) - 5).toFixed(1);
+      const x = (i * step).toFixed(1), y = (h - ((v - min) / span) * (h - 12) - 6).toFixed(1);
       d += (i ? 'L' : 'M') + x + ' ' + y;
     });
     return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" dir="ltr" aria-hidden="true">' +
-      '<path class="base" d="M0 ' + (h - 5) + ' L' + w + ' ' + (h - 5) + '"/><path d="' + d + '"/></svg>';
+      '<path class="base" d="M0 ' + (h - 6) + ' L' + w + ' ' + (h - 6) + '"/><path d="' + d + '"/></svg>';
   }
 
   /* ---------------- shared blocks ---------------- */
   function topbar() {
-    return '<header class="topbar"><div class="brand"><span class="dot">LG</span><span>Lege Gym</span></div>' +
+    return '<header class="topbar"><div class="brand"><span class="logo">LG</span><span class="brand-name">Lege Gym</span></div>' +
       '<div class="date">' + fmtD(todayStr()) + '</div></header>';
   }
-  function secTitle(t, moreHref, moreLabel) {
+  function secTitle(t, href, label, count) {
     return '<div class="sec"><h2>' + esc(t) + '</h2>' +
-      (moreHref ? '<a class="more" href="' + moreHref + '">' + esc(moreLabel || 'الكل') + '</a>' : '') + '</div>';
+      (href ? '<a class="more" href="' + href + '">' + esc(label || 'الكل') + '</a>'
+        : (count != null ? '<span class="count num">' + count + '</span>' : '')) + '</div>';
   }
 
   /* ---------------- home ---------------- */
@@ -139,7 +159,7 @@
     const byEx = new Map();
     todays.forEach(s => { if (!byEx.has(s.eid)) byEx.set(s.eid, []); byEx.get(s.eid).push(s); });
 
-    let todayHTML = '';
+    let todayHTML;
     if (!byEx.size) {
       todayHTML = '<div class="empty">لسه مسجلتش أوزان النهاردة.<br>اضغط <b>+</b> و سجّل أول تمرين.</div>';
     } else {
@@ -147,11 +167,11 @@
       byEx.forEach((sets, eid) => {
         const ex = E(eid);
         const g = ex ? G(ex.gid) : null;
-        todayHTML += '<div class="row"><div class="grow"><div class="name">' + esc(ex ? ex.name : 'تمرين محذوف') + '</div>' +
-          '<div class="sub">' + esc(g ? g.name : '') + '</div></div>' +
-          '<div class="end sets">' + sets.map(s =>
+        todayHTML += '<div class="row"><div class="row-main"><div class="row-title">' + esc(ex ? ex.name : 'تمرين محذوف') + '</div>' +
+          '<div class="row-sub">' + esc(g ? g.name : '') + '</div></div>' +
+          '<div class="chips">' + sets.map(s =>
             '<button class="set-pill" data-act="open-log" data-eid="' + s.eid + '" data-sid="' + s.id + '">' +
-            '<span class="num">' + fmtW(s.w) + '</span><small>كجم' + (s.r ? ' × ' + s.r : '') + '</small></button>'
+            '<span class="set-w num">' + fmtW(s.w) + '</span><span class="set-r">كجم' + (s.r ? ' · ' + s.r : '') + '</span></button>'
           ).join('') + '</div></div>';
       });
       todayHTML += '</div>';
@@ -170,9 +190,9 @@
     lastRows.sort((a, b) => a.s.d < b.s.d ? 1 : a.s.d > b.s.d ? -1 : 0);
     const lastHTML = lastRows.length
       ? '<div class="card">' + lastRows.slice(0, 6).map(r =>
-        '<a class="row" href="#/e/' + r.ex.id + '"><div class="grow"><div class="name">' + esc(r.g.name) + ' — ' + esc(r.ex.name) + '</div>' +
-        '<div class="sub">' + esc(rel(r.s.d)) + '</div></div>' +
-        '<div class="end"><div class="big num">' + fmtW(r.s.w) + '<small>كجم</small></div></div></a>').join('') + '</div>'
+        '<a class="row" href="#/e/' + r.ex.id + '"><div class="row-main"><div class="row-title">' + esc(r.g.name) + ' — ' + esc(r.ex.name) + '</div>' +
+        '<div class="row-sub">' + esc(rel(r.s.d)) + '</div></div>' +
+        '<div class="row-end"><span class="w num">' + fmtW(r.s.w) + '<small>كجم</small></span></div></a>').join('') + '</div>'
       : '<div class="empty">أول ما تسجّل أوزان، هنا هيظهر آخر تمرين لكل عضلة.</div>';
 
     /* progress */
@@ -187,21 +207,25 @@
     const progHTML = prog.length
       ? '<div class="card">' + prog.slice(0, 4).map(p => {
         const d = p.best - p.first;
-        return '<a class="row" href="#/e/' + p.ex.id + '"><div class="grow"><div class="name">' + esc(p.ex.name) + '</div>' +
-          '<div class="sub">' + p.n + ' سجل · أول وزن ' + fmtW(p.first) + ' كجم</div></div>' +
-          '<div class="end"><div class="big num">' + fmtW(p.best) + '<small>كجم</small></div>' +
-          (d > 0 ? '<div class="delta num">+' + fmtW(d) + ' كجم</div>' : '') + '</div></a>';
+        return '<a class="row" href="#/e/' + p.ex.id + '"><div class="row-main"><div class="row-title">' + esc(p.ex.name) + '</div>' +
+          '<div class="row-sub">' + p.n + ' سجل · بدأ من ' + fmtW(p.first) + ' كجم</div></div>' +
+          '<div class="row-end"><span class="w num">' + fmtW(p.best) + '<small>كجم</small></span>' +
+          (d > 0 ? '<span class="delta num">+' + fmtW(d) + '</span>' : '') + '</div></a>';
       }).join('') + '</div>'
       : '<div class="empty">سجّل تمرينين و تشوف تقدم الوزن هنا.</div>';
 
     return topbar() + '<div class="wrap">' +
-      '<section class="card attend ' + (went ? 'done' : '') + '">' +
-        '<div class="attend-top"><div><div class="eyebrow">حضور الجيم</div>' +
-          '<div class="attend-title">' + (went ? 'حاضر النهاردة ✓' : 'لسه مسجلتش النهاردة') + '</div>' +
-          '<div class="attend-sub">' + (mc ? mc + ' يوم في ' + MONTHS[now.getMonth()] : 'لسه مفيش أيام مسجلة الشهر ده') + ' · إجمالي ' + db.visits.length + ' يوم</div></div>' +
-          '<button class="btn ' + (went ? 'ghost' : 'primary') + '" data-act="toggle-today">' + (went ? 'شيل تسجيل النهاردة' : 'سجّل النهاردة') + '</button>' +
-        '</div>' + calHTML(now.getFullYear(), now.getMonth(), 'mini') +
-        '<a class="btn soft block" style="margin-top:12px" href="#/attendance">تقويم الحضور</a>' +
+      '<section class="card hero ' + (went ? 'is-done' : '') + '">' +
+        '<div class="hero-top">' +
+          '<div>' +
+            '<div class="label">حضور الجيم</div>' +
+            '<div class="hero-title">' + (went ? ic('check') + 'حاضر النهاردة' : 'لسه مسجلتش النهاردة') + '</div>' +
+            '<div class="hero-meta">' + (mc ? mc + ' يوم في ' + MONTHS[now.getMonth()] : 'مفيش أيام مسجلة الشهر ده') + ' · إجمالي ' + db.visits.length + ' يوم</div>' +
+          '</div>' +
+          '<button class="btn ' + (went ? 'ghost sm' : 'primary') + '" data-act="toggle-today">' + (went ? 'شيل التسجيل' : 'سجّل النهاردة') + '</button>' +
+        '</div>' +
+        calHTML(now.getFullYear(), now.getMonth(), 'mini') +
+        '<a class="link-quiet" href="#/attendance">تقويم الحضور' + ic('left') + '</a>' +
       '</section>' +
       secTitle('أوزان النهاردة', '#/groups', 'كل التمارين') + todayHTML +
       secTitle('آخر تمرين لكل عضلة', '#/groups', 'العضلات') + lastHTML +
@@ -216,20 +240,20 @@
       let last = null;
       exs.forEach(ex => { const l = lastSet(ex.id); if (l && (!last || l.d > last.d)) last = l; });
       return '<a class="gcard" href="#/g/' + g.id + '">' +
-        '<div><div class="gname">' + esc(g.name) + '</div>' +
-        '<div class="gmeta">' + exs.length + ' تمرين</div></div>' +
+        '<div class="gcard-top"><span class="gname">' + esc(g.name) + '</span>' +
+        (exs.length ? '<span class="gcount num">' + exs.length + '</span>' : '') + '</div>' +
         '<div class="gmeta">' + (last ? 'آخر مرة ' + esc(rel(last.d)) : 'لسه مفيش سجل') + '</div></a>';
     }).join('');
     return topbar() + '<div class="wrap">' +
-      '<div class="sec"><h2>العضلات</h2><button class="btn soft sm" data-act="new-group">＋ عضلة</button></div>' +
+      '<div class="sec"><h2>العضلات</h2><button class="btn soft sm" data-act="new-group">' + ic('plus') + 'عضلة</button></div>' +
       (db.groups.length ? '<div class="grid">' + cards + '</div>' : '<div class="empty">مفيش مجموعات. ضيف عضلة الأول.</div>') +
-      '<div class="sec"><h2>كل التمارين</h2><span class="muted num">' + db.exercises.length + '</span></div>' +
+      secTitle('كل التمارين', null, null, db.exercises.length) +
       (db.exercises.length
         ? '<div class="card">' + db.exercises.slice().sort((a, b) => (a.name > b.name ? 1 : -1)).map(ex => {
           const l = lastSet(ex.id), g = G(ex.gid);
-          return '<a class="row" href="#/e/' + ex.id + '"><div class="grow"><div class="name">' + esc(ex.name) + '</div>' +
-            '<div class="sub">' + esc(g ? g.name : '') + (l ? ' · آخر مرة ' + esc(rel(l.d)) : '') + '</div></div>' +
-            '<div class="end">' + (l ? '<div class="big num">' + fmtW(l.w) + '<small>كجم</small></div>' : '<span class="chip neutral">جديد</span>') + '</div></a>';
+          return '<a class="row" href="#/e/' + ex.id + '"><div class="row-main"><div class="row-title">' + esc(ex.name) + '</div>' +
+            '<div class="row-sub">' + esc(g ? g.name : '') + (l ? ' · آخر مرة ' + esc(rel(l.d)) : '') + '</div></div>' +
+            '<div class="row-end">' + (l ? '<span class="w num">' + fmtW(l.w) + '<small>كجم</small></span>' : '<span class="chip">جديد</span>') + '</div></a>';
         }).join('') + '</div>'
         : '<div class="empty">ضيف أول تمرين: اسم العضلة أو الجهاز و الوزن.</div>') +
       '</div>';
@@ -243,16 +267,16 @@
       const l = lastSet(ex.id);
       const a = setsOf(ex.id);
       const best = a.length ? Math.max.apply(null, a.map(s => s.w)) : 0;
-      return '<a class="row" href="#/e/' + ex.id + '"><div class="grow"><div class="name">' + esc(ex.name) + '</div>' +
-        '<div class="sub">' + (l ? 'آخر مرة ' + esc(rel(l.d)) : 'لسه مفيش سجل') + (a.length ? ' · أفضل ' + fmtW(best) + ' كجم' : '') + '</div></div>' +
-        '<div class="end">' + (l ? '<div class="big num">' + fmtW(l.w) + '<small>كجم</small></div>' : '<span class="chip neutral">جديد</span>') + '</div></a>';
+      return '<a class="row" href="#/e/' + ex.id + '"><div class="row-main"><div class="row-title">' + esc(ex.name) + '</div>' +
+        '<div class="row-sub">' + (l ? 'آخر مرة ' + esc(rel(l.d)) : 'لسه مفيش سجل') + (a.length ? ' · أفضل ' + fmtW(best) + ' كجم' : '') + '</div></div>' +
+        '<div class="row-end">' + (l ? '<span class="w num">' + fmtW(l.w) + '<small>كجم</small></span>' : '<span class="chip">جديد</span>') + '</div></a>';
     }).join('');
     return topbar() + '<div class="wrap">' +
-      '<a class="back" href="#/groups">‹ العضلات</a>' +
+      '<a class="back" href="#/groups">' + ic('right') + 'العضلات</a>' +
       '<div class="sec"><h2>' + esc(g.name) + '</h2>' +
-        '<button class="btn soft sm" data-act="new-ex" data-gid="' + g.id + '">＋ تمرين</button></div>' +
+        '<button class="btn soft sm" data-act="new-ex" data-gid="' + g.id + '">' + ic('plus') + 'تمرين</button></div>' +
       (exs.length ? '<div class="card">' + rows + '</div>' : '<div class="empty">مفيش تمارين في ' + esc(g.name) + ' لسه.</div>') +
-      '<button class="btn ghost block" data-act="edit-group" data-gid="' + g.id + '">تعديل اسم العضلة</button>' +
+      '<button class="btn ghost block" style="margin-top:4px" data-act="edit-group" data-gid="' + g.id + '">' + ic('edit') + 'تعديل اسم العضلة</button>' +
       '</div>';
   }
 
@@ -267,25 +291,26 @@
     const pts = a.slice(-12).map(s => s.w);
     const hist = a.slice().reverse().slice(0, 40).map(s =>
       '<div class="hitem"><div class="hd">' + esc(fmtD(s.d)) + '</div>' +
-      '<div class="hw num">' + fmtW(s.w) + ' <small>كجم' + (s.r ? ' × ' + s.r : '') + '</small></div>' +
-      '<button class="iconbtn" data-act="open-log" data-eid="' + ex.id + '" data-sid="' + s.id + '" aria-label="تعديل">✎</button>' +
-      '<button class="iconbtn" data-act="del-set" data-sid="' + s.id + '" aria-label="مسح">✕</button></div>').join('');
+      '<div class="hw num">' + fmtW(s.w) + ' <small>كجم' + (s.r ? ' · ' + s.r : '') + '</small></div>' +
+      '<button class="iconbtn" data-act="open-log" data-eid="' + ex.id + '" data-sid="' + s.id + '" aria-label="تعديل">' + ic('edit') + '</button>' +
+      '<button class="iconbtn danger" data-act="del-set" data-sid="' + s.id + '" aria-label="مسح">' + ic('trash') + '</button></div>').join('');
 
     return topbar() + '<div class="wrap">' +
-      '<a class="back" href="#/g/' + ex.gid + '">‹ ' + esc(g ? g.name : 'العضلات') + '</a>' +
+      '<a class="back" href="#/g/' + ex.gid + '">' + ic('right') + esc(g ? g.name : 'العضلات') + '</a>' +
       '<div class="sec"><h2>' + esc(ex.name) + '</h2>' +
-        '<button class="btn ghost sm" data-act="edit-ex" data-eid="' + ex.id + '">تعديل</button></div>' +
+        '<button class="btn ghost sm" data-act="edit-ex" data-eid="' + ex.id + '">' + ic('edit') + 'تعديل</button></div>' +
       '<div class="card">' +
-        '<div class="statrow">' +
-          '<div class="stat"><div class="k">آخر وزن</div><div class="v num">' + (last ? fmtW(last.w) + '<small>كجم</small>' : '—') + '</div></div>' +
+        '<div class="label">آخر وزن</div>' +
+        '<div class="display"><span class="num">' + (last ? fmtW(last.w) : '—') + '</span>' + (last ? '<span class="unit">كجم</span>' : '') + '</div>' +
+        (last ? '<div class="muted" style="font-size:12.5px">' + esc(fmtD(last.d)) + ' · ' + esc(rel(last.d)) + '</div>' : '<div class="muted" style="font-size:12.5px">لسه مفيش أوزان مسجلة</div>') +
+        '<div class="statrow" style="margin-top:14px">' +
           '<div class="stat"><div class="k">أفضل وزن</div><div class="v num">' + (best ? fmtW(best) + '<small>كجم</small>' : '—') + '</div></div>' +
           '<div class="stat"><div class="k">مرات التسجيل</div><div class="v num">' + a.length + '</div></div>' +
         '</div>' +
-        (last ? '<div class="muted" style="margin-top:10px">آخر تمرين: ' + esc(fmtD(last.d)) + ' · ' + esc(rel(last.d)) + '</div>' : '') +
-        (pts.length > 1 ? '<div style="margin-top:12px">' + spark(pts) + '<div class="muted" style="font-size:.74rem">آخر ' + pts.length + ' تسجيل</div></div>' : '') +
+        (pts.length > 1 ? spark(pts) + '<div class="label" style="margin-top:8px">آخر ' + pts.length + ' تسجيل</div>' : '') +
       '</div>' +
-      '<button class="btn primary block" data-act="open-log" data-eid="' + ex.id + '" style="margin-bottom:12px">＋ سجّل وزن</button>' +
-      '<div class="sec"><h2>السجل</h2><span class="muted num">' + a.length + '</span></div>' +
+      '<button class="btn primary block" data-act="open-log" data-eid="' + ex.id + '">' + ic('plus') + 'سجّل وزن</button>' +
+      secTitle('السجل', null, null, a.length) +
       (a.length ? '<div class="card">' + hist + '</div>' : '<div class="empty">مفيش أوزان مسجلة للتمرين ده.</div>') +
       '</div>';
   }
@@ -302,7 +327,7 @@
     const list = db.visits.slice().sort().reverse().slice(0, 60).map(d =>
       '<div class="hitem"><div class="hd">' + esc(fmtD(d)) + '</div>' +
       '<div class="hw num">' + esc(rel(d)) + '</div>' +
-      '<button class="iconbtn" data-act="toggle-day" data-date="' + d + '" aria-label="مسح">✕</button></div>').join('');
+      '<button class="iconbtn danger" data-act="toggle-day" data-date="' + d + '" aria-label="مسح">' + ic('x') + '</button></div>').join('');
 
     return topbar() + '<div class="wrap">' +
       '<div class="sec"><h2>حضور الجيم</h2></div>' +
@@ -312,17 +337,17 @@
           '<div class="stat"><div class="k">الشهر الحالي</div><div class="v num">' + thisMonth + '<small>يوم</small></div></div>' +
           '<div class="stat"><div class="k">إجمالي</div><div class="v num">' + total + '<small>يوم</small></div></div>' +
         '</div>' +
-        '<div class="calhead" style="margin-top:14px">' +
-          '<button data-act="cal-prev" aria-label="الشهر السابق">›</button>' +
+        '<div class="calhead">' +
+          '<button data-act="cal-prev" aria-label="الشهر السابق">' + ic('right') + '</button>' +
           '<div class="mon">' + MONTHS[calM] + ' ' + calY + '</div>' +
-          '<button data-act="cal-next" aria-label="الشهر التالي"' + (isCurrent ? ' disabled style="opacity:.35"' : '') + '>‹</button>' +
+          '<button data-act="cal-next" aria-label="الشهر التالي"' + (isCurrent ? ' disabled' : '') + '>' + ic('left') + '</button>' +
         '</div>' +
         calHTML(calY, calM, 'big') +
-        '<button class="btn ' + (went ? 'ghost' : 'primary') + ' block" style="margin-top:14px" data-act="toggle-today">' +
+        '<button class="btn ' + (went ? 'ghost' : 'primary') + ' block" style="margin-top:16px" data-act="toggle-today">' +
           (went ? 'شيل تسجيل النهاردة' : 'سجّل النهاردة') + '</button>' +
-        '<div class="muted" style="margin-top:10px;font-size:.76rem">دوس على أي يوم في التقويم عشان تسجله أو تشيله.</div>' +
+        '<div class="sheet-note">دوس على أي يوم في التقويم عشان تسجله أو تشيله.</div>' +
       '</div>' +
-      '<div class="sec"><h2>الأيام اللي روحت فيها</h2><span class="muted num">' + total + '</span></div>' +
+      secTitle('الأيام اللي روحت فيها', null, null, total) +
       (total ? '<div class="card">' + list + '</div>' : '<div class="empty">مفيش أيام مسجلة لسه. دوس «سجّل النهاردة».</div>') +
       '</div>';
   }
@@ -332,24 +357,24 @@
     return topbar() + '<div class="wrap">' +
       '<div class="sec"><h2>إعدادات</h2></div>' +
       '<div class="card">' +
-        '<div class="row"><div class="grow"><div class="name">ثبّت التطبيق</div>' +
-        '<div class="sub">شغال من غير نت و بيفتح من الشاشة الرئيسية</div></div>' +
-        '<button class="btn soft sm" data-act="install">تثبيت</button></div>' +
-        '<div class="muted" style="margin-top:10px;font-size:.78rem">لو مفيش زرار تثبيت: من كروم دوس ⋮ ← «إضافة إلى الشاشة الرئيسية».</div>' +
+        '<div class="row"><div class="row-main"><div class="row-title">ثبّت التطبيق</div>' +
+        '<div class="row-sub">يفتح من الشاشة الرئيسية من غير نت</div></div>' +
+        '<button class="btn soft sm" data-act="install">' + ic('install') + 'تثبيت</button></div>' +
+        '<div class="sheet-note">لو مفيش زرار تثبيت: من كروم دوس ⋮ ← «إضافة إلى الشاشة الرئيسية».</div>' +
       '</div>' +
       '<div class="card">' +
-        '<div class="row"><div class="grow"><div class="name">نسخة احتياطية</div>' +
-        '<div class="sub">نزّل بياناتك في ملف، أو رجّعها من ملف</div></div>' +
-        '<div style="display:flex;gap:6px"><button class="btn ghost sm" data-act="export">تنزيل</button>' +
-        '<button class="btn ghost sm" data-act="import">استرجاع</button></div></div>' +
-        '<div class="muted" style="margin-top:10px;font-size:.78rem">بياناتك على الجهاز بس. خد نسخة من وقت للتاني عشان متضيعش.</div>' +
+        '<div class="row"><div class="row-main"><div class="row-title">نسخة احتياطية</div>' +
+        '<div class="row-sub">نزّل بياناتك في ملف أو رجّعها</div></div>' +
+        '<div style="display:flex;gap:6px"><button class="btn ghost sm" data-act="export">' + ic('download') + 'تنزيل</button>' +
+        '<button class="btn ghost sm" data-act="import">' + ic('upload') + 'استرجاع</button></div></div>' +
+        '<div class="sheet-note">بياناتك على الجهاز بس. خد نسخة من وقت للتاني عشان متضيعش.</div>' +
       '</div>' +
       '<div class="card">' +
-        '<div class="row"><div class="grow"><div class="name">البيانات</div>' +
-        '<div class="sub num">' + db.exercises.length + ' تمرين · ' + db.sets.length + ' سجل وزن · ' + db.visits.length + ' يوم جيم</div></div></div>' +
-        '<button class="btn danger block" style="margin-top:10px" data-act="wipe">امسح كل البيانات</button>' +
+        '<div class="row"><div class="row-main"><div class="row-title">البيانات</div>' +
+        '<div class="row-sub num">' + db.exercises.length + ' تمرين · ' + db.sets.length + ' سجل وزن · ' + db.visits.length + ' يوم جيم</div></div></div>' +
+        '<button class="btn danger block" style="margin-top:12px" data-act="wipe">' + ic('trash') + 'امسح كل البيانات</button>' +
       '</div>' +
-      '<div class="card"><div class="muted" style="font-size:.8rem">Lege Gym — نسخة ١. شغال أوفلاين بالكامل، مفيش سيرفر و لا حساب.</div></div>' +
+      '<div class="card"><div class="sheet-note" style="margin:0">Lege Gym — نسخة ١. شغال أوفلاين بالكامل، مفيش سيرفر و لا حساب.</div></div>' +
       '</div>';
   }
 
@@ -385,7 +410,7 @@
   function closeSheet() {
     root.classList.remove('open');
     sheet = null;
-    setTimeout(() => { if (!sheet) root.innerHTML = ''; }, 240);
+    setTimeout(() => { if (!sheet) root.innerHTML = ''; }, 260);
   }
   function renderSheet() {
     if (!sheet) { root.innerHTML = ''; return; }
@@ -405,9 +430,9 @@
   /* --- log sheet --- */
   function sheetLog() {
     if (sheet.step === 'pick') {
-      return '<div class="sheet-head"><h3>سجّل وزن</h3><button class="xbtn" data-act="close-sheet" aria-label="قفل">✕</button></div>' +
+      return '<div class="sheet-head"><h3>سجّل وزن</h3><button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
         '<input class="input" id="pq" placeholder="دوّر على تمرين…" autocomplete="off" value="' + esc(sheet.q || '') + '">' +
-        '<button class="btn soft block" style="margin:10px 0" data-act="new-ex" data-gid="' + (sheet.gid || '') + '">＋ تمرين جديد</button>' +
+        '<button class="btn soft block" style="margin:10px 0" data-act="new-ex" data-gid="' + (sheet.gid || '') + '">' + ic('plus') + 'تمرين جديد</button>' +
         '<div id="plist">' + plistHTML(sheet.q || '') + '</div>';
     }
     const ex = E(sheet.eid);
@@ -419,16 +444,17 @@
     const reps = sheet.r != null ? sheet.r : (old ? (old.r || '') : '');
     const date = sheet.d || (old ? old.d : todayStr());
     return '<div class="sheet-head"><h3>' + (editing ? 'تعديل سجل' : 'سجّل وزن') + '</h3>' +
-        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">✕</button></div>' +
-      '<div style="margin-bottom:12px"><div style="font-weight:900;font-size:1.02rem">' + esc(ex ? ex.name : '—') + '</div>' +
-        '<div class="muted" style="font-size:.78rem">' + esc(g ? g.name : '') + (last && !editing ? ' · آخر وزن ' + fmtW(last.w) + ' كجم' : '') + '</div></div>' +
+        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
+      '<div style="margin-bottom:14px"><div style="font-size:15px;font-weight:700">' + esc(ex ? ex.name : '—') + '</div>' +
+        '<div class="row-sub">' + esc(g ? g.name : '') + (last && !editing ? ' · آخر وزن ' + fmtW(last.w) + ' كجم' : '') + '</div></div>' +
+      '<div class="field" style="margin-bottom:8px"><label>الوزن (كجم)</label>' +
       '<div class="stepper">' +
         '<button class="step" data-act="w-step" data-d="-2.5" aria-label="ناقص">−</button>' +
-        '<div class="wbox"><input id="w" type="number" inputmode="decimal" step="0.5" min="0" value="' + fmtW(w) + '"><span class="unit">كجم</span></div>' +
+        '<div class="wbox"><input id="w" type="number" inputmode="decimal" step="0.5" min="0" value="' + fmtW(w) + '" aria-label="الوزن بالكيلو"></div>' +
         '<button class="step" data-act="w-step" data-d="2.5" aria-label="زود">+</button>' +
-      '</div>' +
+      '</div></div>' +
       '<div class="quick">' +
-        (last && !editing ? '<button data-act="w-set" data-v="' + last.w + '">زي آخر مرة (' + fmtW(last.w) + ')</button>' : '') +
+        (last && !editing ? '<button data-act="w-set" data-v="' + last.w + '">زي آخر مرة · ' + fmtW(last.w) + '</button>' : '') +
         '<button data-act="w-set" data-v="20">20</button><button data-act="w-set" data-v="40">40</button>' +
         '<button data-act="w-set" data-v="60">60</button><button data-act="w-set" data-v="80">80</button>' +
       '</div>' +
@@ -439,7 +465,7 @@
           '<input class="input num" id="d" type="date" value="' + esc(date) + '" max="' + todayStr() + '"></div>' +
       '</div>' +
       '<button class="btn primary block" data-act="save-set">حفظ</button>' +
-      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-set" data-sid="' + sheet.sid + '">امسح السجل ده</button>' : '') +
+      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-set" data-sid="' + sheet.sid + '">' + ic('trash') + 'امسح السجل ده</button>' : '') +
       '<button class="btn ghost block" style="margin-top:8px" data-act="change-ex">غيّر التمرين</button>';
   }
 
@@ -471,16 +497,16 @@
     const ex = editing ? E(sheet.eid) : null;
     const gid = ex ? ex.gid : (sheet.gid || (db.groups[0] && db.groups[0].id) || '');
     return '<div class="sheet-head"><h3>' + (editing ? 'تعديل تمرين' : 'تمرين جديد') + '</h3>' +
-        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">✕</button></div>' +
+        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
       '<div class="field"><label>اسم العضلة أو الجهاز</label>' +
         '<input class="input" id="exname" placeholder="مثال: بنش مستوي / Lat Pulldown" autocomplete="off" value="' + esc(ex ? ex.name : '') + '"></div>' +
       '<div class="field"><label>المجموعة (العضلة)</label>' +
         '<select class="input" id="exgid">' + db.groups.map(g =>
           '<option value="' + g.id + '"' + (g.id === gid ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') +
         '</select></div>' +
-      '<button class="btn ghost block" style="margin-bottom:10px" data-act="new-group" data-from="ex">＋ عضلة جديدة</button>' +
+      '<button class="btn ghost block" style="margin-bottom:10px" data-act="new-group" data-from="ex">' + ic('plus') + 'عضلة جديدة</button>' +
       '<button class="btn primary block" data-act="save-ex">' + (editing ? 'حفظ التعديل' : 'ضيف التمرين') + '</button>' +
-      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-ex" data-eid="' + ex.id + '">امسح التمرين</button>' : '');
+      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-ex" data-eid="' + ex.id + '">' + ic('trash') + 'امسح التمرين</button>' : '');
   }
 
   /* --- group editor --- */
@@ -488,17 +514,17 @@
     const editing = sheet.mode === 'edit';
     const g = editing ? G(sheet.gid) : null;
     return '<div class="sheet-head"><h3>' + (editing ? 'تعديل العضلة' : 'عضلة جديدة') + '</h3>' +
-        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">✕</button></div>' +
+        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
       '<div class="field"><label>اسم المجموعة</label>' +
         '<input class="input" id="gname" placeholder="مثال: صدر / باي / ظهر" autocomplete="off" value="' + esc(g ? g.name : '') + '"></div>' +
       '<button class="btn primary block" data-act="save-group">حفظ</button>' +
-      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-group" data-gid="' + g.id + '">امسح المجموعة</button>' : '');
+      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-group" data-gid="' + g.id + '">' + ic('trash') + 'امسح المجموعة</button>' : '');
   }
 
   function sheetConfirm() {
     return '<div class="sheet-head"><h3>' + esc(sheet.title || 'متأكد؟') + '</h3>' +
-        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">✕</button></div>' +
-      '<div class="muted" style="margin-bottom:14px">' + esc(sheet.text || '') + '</div>' +
+        '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
+      '<div class="muted" style="margin-bottom:16px;font-size:13px">' + esc(sheet.text || '') + '</div>' +
       '<button class="btn danger block" data-act="confirm-ok">' + esc(sheet.ok || 'امسح') + '</button>' +
       '<button class="btn ghost block" style="margin-top:8px" data-act="close-sheet">إلغاء</button>';
   }
@@ -535,8 +561,7 @@
     },
 
     'pick-ex': el => {
-      const eid = el.dataset.eid;
-      sheet = { kind: 'log', step: 'form', eid: eid, sid: '', w: null, r: '', d: '' };
+      sheet = { kind: 'log', step: 'form', eid: el.dataset.eid, sid: '', w: null, r: '', d: '' };
       renderSheet();
     },
 
@@ -593,7 +618,7 @@
     'new-ex': el => {
       const gid = (el && el.dataset.gid) || (sheet && sheet.gid) || '';
       openSheet({ kind: 'ex', mode: 'new', gid: gid });
-      setTimeout(() => { const i = document.getElementById('exname'); if (i) i.focus(); }, 260);
+      setTimeout(() => { const i = document.getElementById('exname'); if (i) i.focus(); }, 280);
     },
 
     'edit-ex': el => { openSheet({ kind: 'ex', mode: 'edit', eid: el.dataset.eid }); },
@@ -638,7 +663,7 @@
     'new-group': el => {
       const from = (el && el.dataset.from) || '';
       openSheet({ kind: 'group', mode: 'new', from: from });
-      setTimeout(() => { const i = document.getElementById('gname'); if (i) i.focus(); }, 260);
+      setTimeout(() => { const i = document.getElementById('gname'); if (i) i.focus(); }, 280);
     },
 
     'edit-group': el => { openSheet({ kind: 'group', mode: 'edit', gid: el.dataset.gid }); },
@@ -781,7 +806,7 @@
     });
   }
 
-  /* keep the sheet working when the keyboard opens */
+  /* keep the sheet usable when the keyboard opens */
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
       const s = root.querySelector('.sheet');

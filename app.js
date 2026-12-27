@@ -800,7 +800,9 @@
   save();
   render();
 
-  if ('serviceWorker' in navigator) {
+  /* the APK ships its files inside the app, so it needs no service worker */
+  const isPackagedApp = location.hostname === 'legegym.local' || location.protocol === 'file:';
+  if ('serviceWorker' in navigator && !isPackagedApp) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW failed', err));
     });

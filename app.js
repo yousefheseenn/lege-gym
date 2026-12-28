@@ -34,7 +34,10 @@
     install: '<path d="M12 4v10.4M8 10.8l4 3.6 4-3.6M5.5 19.5h13"/>',
     download: '<path d="M12 4v10.4M8 10.8l4 3.6 4-3.6M5.5 19.5h13"/>',
     upload: '<path d="M12 19.5V9M8 12.6l4-3.6 4 3.6M5.5 4.5h13"/>',
-    chart: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'
+    chart: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
+    timer: '<circle cx="12" cy="13.4" r="7.2"/><path d="M12 10v3.6l2.6 1.7M9.2 3.4h5.6M12 3.4v2.8"/>',
+    skip: '<path d="M6 6l7 6-7 6zM18 6v12"/>',
+    rest: '<path d="M4 14.6h3.2l2-4.6 3 8 2.2-5 1.8 2.6H20"/>'
   };
   function ic(name, cls) {
     return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
@@ -70,7 +73,8 @@
           groups: Array.isArray(d.groups) ? d.groups : [],
           exercises: Array.isArray(d.exercises) ? d.exercises : [],
           sets: Array.isArray(d.sets) ? d.sets : [],
-          visits: Array.isArray(d.visits) ? d.visits : []
+          visits: Array.isArray(d.visits) ? d.visits : [],
+          settings: normSettings(d.settings)
         };
       }
     } catch (e) { console.warn('load failed', e); }
@@ -79,7 +83,16 @@
       groups: DEF_GROUPS.map(n => ({ id: uid('g'), name: n })),
       exercises: [],
       sets: [],
-      visits: []
+      visits: [],
+      settings: normSettings(null)
+    };
+  }
+  function normSettings(o) {
+    o = o && typeof o === 'object' ? o : {};
+    const sec = Math.round(Number(o.restSec));
+    return {
+      restSec: sec >= 15 && sec <= 600 ? sec : 90,
+      sound: o.sound !== false
     };
   }
   function save() {
@@ -94,6 +107,31 @@
   const exOfGroup = gid => db.exercises.filter(e => e.gid === gid);
   const visitsIn = (y, m) => db.visits.filter(d => d.startsWith(y + '-' + pad(m + 1))).sort();
 
+  /* a "session" = the sets of one exercise done on one day */
+  const setsLabel = n => n === 1 ? 'مجموعة واحدة' : n === 2 ? 'مجموعتين' : n + ' مجموعات';
+  const setsUnit = n => n === 1 ? 'مجموعة' : n === 2 ? 'مجموعتين' : 'مجموعات';
+  const sessKey = s => s.sess || s.id;
+  function sessionsOf(eid) {
+    const map = new Map();
+    setsOf(eid).forEach(s => {
+      const k = sessKey(s);
+      if (!map.has(k)) map.set(k, { id: k, d: s.d, t: s.t || 0, sets: [] });
+      const grp = map.get(k);
+      grp.sets.push(s);
+      if ((s.t || 0) > grp.t) grp.t = s.t || 0;
+    });
+    return Array.from(map.values()).map(grp => {
+      grp.sets.sort((a, b) => (a.n || 0) - (b.n || 0) || (a.t || 0) - (b.t || 0));
+      return grp;
+    }).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.t - b.t);
+  }
+  function todaySession(eid) {
+    const t = todayStr();
+    const all = sessionsOf(eid);
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].d === t) return all[i];
+    return null;
+  }
+
   /* ---------------- toast ---------------- */
   let toastT = null;
   function toast(msg) {
@@ -101,6 +139,114 @@
     box.innerHTML = '<div class="t show">' + esc(msg) + '</div>';
     clearTimeout(toastT);
     toastT = setTimeout(() => { const t = box.querySelector('.t'); if (t) t.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------------- rest timer ---------------- */
+  let restT = null;      /* {endAt, total, done, iv, hideT} */
+  let audioCtx = null;
+  function restSecs() { return Math.max(15, Math.min(600, Number(db && db.settings && db.settings.restSec) || 90)); }
+  function mmss(sec) { const m = Math.floor(sec / 60), x = sec % 60; return m + ':' + pad(x); }
+
+  function ensureAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    } catch (e) { return null; }
+  }
+  function beep(times) {
+    if (db && db.settings && db.settings.sound === false) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const n = times || 2;
+    for (let i = 0; i < n; i++) {
+      const t0 = ctx.currentTime + i * 0.24;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(i ? 1180 : 880, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0); o.stop(t0 + 0.19);
+    }
+  }
+  function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern || [110, 70, 110]); } catch (e) {}
+  }
+
+  function restBox() {
+    let el = document.getElementById('rest');
+    if (!el) { el = document.createElement('div'); el.id = 'rest'; document.body.appendChild(el); }
+    return el;
+  }
+  function startRest(sec) {
+    const total = Math.max(5, Math.round(sec || restSecs()));
+    stopRest(true);
+    restT = { endAt: Date.now() + total * 1000, total: total, done: false, iv: null, hideT: null };
+    paintRest();
+    restT.iv = setInterval(tickRest, 250);
+  }
+  function tickRest() {
+    if (!restT) return;
+    if (restT.done) return;
+    if (Date.now() >= restT.endAt) {
+      restT.done = true;
+      clearInterval(restT.iv); restT.iv = null;
+      paintRest();
+      beep(3); buzz([130, 90, 130]);
+      restT.hideT = setTimeout(() => stopRest(), 5000);
+      return;
+    }
+    paintRest();
+  }
+  function addRest(sec) {
+    if (!restT) return;
+    if (restT.done) { restT.done = false; }
+    restT.total = restT.total + sec;
+    restT.endAt = Math.max(Date.now(), restT.endAt) + sec * 1000;
+    clearTimeout(restT.hideT);
+    if (!restT.iv) restT.iv = setInterval(tickRest, 250);
+    paintRest();
+  }
+  function stopRest(silent) {
+    if (restT) {
+      clearInterval(restT.iv);
+      clearTimeout(restT.hideT);
+      restT = null;
+    }
+    const el = document.getElementById('rest');
+    if (el) { el.classList.remove('show', 'done'); el.innerHTML = ''; }
+    document.body.classList.remove('has-rest');
+    if (!silent) toast('قفلنا التايمر');
+  }
+  function paintRest() {
+    const el = restBox();
+    if (!restT) { el.classList.remove('show', 'done'); el.innerHTML = ''; document.body.classList.remove('has-rest'); return; }
+    const left = Math.max(0, Math.ceil((restT.endAt - Date.now()) / 1000));
+    const pct = Math.min(1, Math.max(0, 1 - left / restT.total));
+    if (!el.firstChild) {
+      el.innerHTML = '<div class="rest-in">' +
+        '<div class="rest-ring"><svg viewBox="0 0 44 44" aria-hidden="true">' +
+          '<circle class="bg" cx="22" cy="22" r="19"/><circle class="fg" cx="22" cy="22" r="19"/></svg>' +
+          '<span class="rest-time num" id="rest-t">0:00</span></div>' +
+        '<div class="rest-txt"><div class="rest-k" id="rest-k">راحة</div><div class="rest-v" id="rest-v">المجموعة الجاية بعد</div></div>' +
+        '<button class="rest-plus" data-act="rest-add" aria-label="زود ١٥ ثانية">+15</button>' +
+        '<button class="rest-skip" data-act="rest-skip">تخطي</button></div>';
+    }
+    el.classList.add('show');
+    el.classList.toggle('done', restT.done);
+    document.body.classList.add('has-rest');
+    const C = 2 * Math.PI * 19;
+    const fg = el.querySelector('.rest-ring .fg');
+    if (fg) { fg.style.strokeDasharray = C.toFixed(1); fg.style.strokeDashoffset = (C * (1 - (restT.done ? 1 : pct))).toFixed(1); }
+    const t = el.querySelector('#rest-t'); if (t) t.textContent = restT.done ? '✓' : mmss(left);
+    const k = el.querySelector('#rest-k'); if (k) k.textContent = restT.done ? 'خلصت الراحة' : 'راحة';
+    const v = el.querySelector('#rest-v'); if (v) v.textContent = restT.done ? 'يلا المجموعة الجاية' : 'المجموعة الجاية بعد';
+    const sk = el.querySelector('.rest-skip'); if (sk) sk.textContent = restT.done ? 'تمام' : 'تخطي';
+    const pl = el.querySelector('.rest-plus'); if (pl) pl.style.display = restT.done ? 'none' : '';
   }
 
   /* ---------------- calendar ---------------- */
@@ -161,18 +307,19 @@
 
     let todayHTML;
     if (!byEx.size) {
-      todayHTML = '<div class="empty">لسه مسجلتش أوزان النهاردة.<br>اضغط <b>+</b> و سجّل أول تمرين.</div>';
+      todayHTML = '<div class="empty">لسه مسجلتش مجموعات النهاردة.<br>اضغط <b>+</b> و ابدأ أول تمرين.</div>';
     } else {
       todayHTML = '<div class="card">';
       byEx.forEach((sets, eid) => {
         const ex = E(eid);
         const g = ex ? G(ex.gid) : null;
-        todayHTML += '<div class="row"><div class="row-main"><div class="row-title">' + esc(ex ? ex.name : 'تمرين محذوف') + '</div>' +
-          '<div class="row-sub">' + esc(g ? g.name : '') + '</div></div>' +
-          '<div class="chips">' + sets.map(s =>
-            '<button class="set-pill" data-act="open-log" data-eid="' + s.eid + '" data-sid="' + s.id + '">' +
-            '<span class="set-w num">' + fmtW(s.w) + '</span><span class="set-r">كجم' + (s.r ? ' · ' + s.r : '') + '</span></button>'
-          ).join('') + '</div></div>';
+        const heavy = Math.max.apply(null, sets.map(s => s.w));
+        const newest = sets[0];
+        todayHTML += '<a class="row" href="#/e/' + eid + '"><div class="row-main">' +
+          '<div class="row-title">' + esc(ex ? ex.name : 'تمرين محذوف') + '</div>' +
+          '<div class="row-sub">' + esc(g ? g.name : '') + ' · ' + setsLabel(sets.length) +
+            (newest.r ? ' · ' + newest.r + ' تكرار' : '') + '</div></div>' +
+          '<div class="row-end"><span class="w num">' + fmtW(heavy) + '<small>كجم</small></span></div></a>';
       });
       todayHTML += '</div>';
     }
@@ -281,6 +428,15 @@
   }
 
   /* ---------------- exercise detail ---------------- */
+  function setRow(s, eid) {
+    return '<div class="srow">' +
+      '<span class="snum num">' + (s.n || '·') + '</span>' +
+      '<div class="smain"><span class="sw num">' + fmtW(s.w) + '<small>كجم</small></span>' +
+      (s.r ? '<span class="sr num">× ' + s.r + '</span>' : '') + '</div>' +
+      '<button class="iconbtn" data-act="open-log" data-eid="' + eid + '" data-sid="' + s.id + '" aria-label="تعديل">' + ic('edit') + '</button>' +
+      '<button class="iconbtn danger" data-act="del-set" data-sid="' + s.id + '" aria-label="مسح">' + ic('trash') + '</button></div>';
+  }
+
   function viewExercise(eid) {
     const ex = E(eid);
     if (!ex) return topbar() + '<div class="wrap"><div class="empty">التمرين مش موجود. <a href="#/groups">ارجع للتمارين</a></div></div>';
@@ -289,11 +445,36 @@
     const last = a.length ? a[a.length - 1] : null;
     const best = a.length ? Math.max.apply(null, a.map(s => s.w)) : 0;
     const pts = a.slice(-12).map(s => s.w);
-    const hist = a.slice().reverse().slice(0, 40).map(s =>
-      '<div class="hitem"><div class="hd">' + esc(fmtD(s.d)) + '</div>' +
-      '<div class="hw num">' + fmtW(s.w) + ' <small>كجم' + (s.r ? ' · ' + s.r : '') + '</small></div>' +
-      '<button class="iconbtn" data-act="open-log" data-eid="' + ex.id + '" data-sid="' + s.id + '" aria-label="تعديل">' + ic('edit') + '</button>' +
-      '<button class="iconbtn danger" data-act="del-set" data-sid="' + s.id + '" aria-label="مسح">' + ic('trash') + '</button></div>').join('');
+    const target = Math.max(0, Number(ex.target) || 0);
+    const sess = todaySession(ex.id);
+    const ss = sess ? sess.sets : [];
+    const sBest = ss.length ? Math.max.apply(null, ss.map(s => s.w)) : 0;
+    const restLen = restSecs();
+    const pct = target ? Math.min(100, Math.round((ss.length / target) * 100)) : (ss.length ? 100 : 0);
+
+    const sessCard = '<div class="card session">' +
+      '<div class="sess-head"><div>' +
+        '<div class="label">جلسة النهاردة</div>' +
+        '<div class="sess-title"><span class="sess-n num">' + ss.length + '</span>' +
+          '<span class="sess-nk">' + setsUnit(ss.length) + '</span>' +
+          (target ? '<span class="sess-of num">من ' + target + '</span>' : '') + '</div>' +
+      '</div>' +
+      (ss.length ? '<div class="sess-vol num">أعلى وزن<b>' + fmtW(sBest) + ' كجم</b></div>' : '') +
+      '</div>' +
+      (target ? '<div class="sess-bar"><i style="width:' + pct + '%"></i></div>' : '') +
+      (ss.length
+        ? '<div class="sess-sets">' + ss.map(s => setRow(s, ex.id)).join('') + '</div>'
+        : '<div class="sess-empty">' + (target ? 'الهدف ' + target + ' مجموعات النهاردة — ابدأ أول واحدة.' : 'لسه مفيش مجموعات النهاردة.') + '</div>') +
+      '<div class="sess-actions">' +
+        '<button class="btn primary" data-act="add-set" data-eid="' + ex.id + '">' + ic('plus') + (ss.length ? 'ضيف مجموعة' : 'ابدأ جلسة') + '</button>' +
+        '<button class="btn ghost" data-act="rest-start">' + ic('timer') + 'راحة ' + restLen + 'ث</button>' +
+      '</div></div>';
+
+    const hist = sessionsOf(ex.id).reverse().slice(0, 14).map(grp =>
+      '<div class="hgroup"><div class="hhead">' +
+        '<span class="hd">' + esc(grp.d === todayStr() ? 'النهاردة · ' + fmtD(grp.d) : fmtD(grp.d)) + '</span>' +
+        '<span class="hc">' + setsLabel(grp.sets.length) + '</span></div>' +
+        grp.sets.map(s => setRow(s, ex.id)).join('') + '</div>').join('');
 
     return topbar() + '<div class="wrap">' +
       '<a class="back" href="#/g/' + ex.gid + '">' + ic('right') + esc(g ? g.name : 'العضلات') + '</a>' +
@@ -305,13 +486,13 @@
         (last ? '<div class="muted" style="font-size:12.5px">' + esc(fmtD(last.d)) + ' · ' + esc(rel(last.d)) + '</div>' : '<div class="muted" style="font-size:12.5px">لسه مفيش أوزان مسجلة</div>') +
         '<div class="statrow" style="margin-top:14px">' +
           '<div class="stat"><div class="k">أفضل وزن</div><div class="v num">' + (best ? fmtW(best) + '<small>كجم</small>' : '—') + '</div></div>' +
-          '<div class="stat"><div class="k">مرات التسجيل</div><div class="v num">' + a.length + '</div></div>' +
+          '<div class="stat"><div class="k">إجمالي المجموعات</div><div class="v num">' + a.length + '</div></div>' +
         '</div>' +
         (pts.length > 1 ? spark(pts) + '<div class="label" style="margin-top:8px">آخر ' + pts.length + ' تسجيل</div>' : '') +
       '</div>' +
-      '<button class="btn primary block" data-act="open-log" data-eid="' + ex.id + '">' + ic('plus') + 'سجّل وزن</button>' +
-      secTitle('السجل', null, null, a.length) +
-      (a.length ? '<div class="card">' + hist + '</div>' : '<div class="empty">مفيش أوزان مسجلة للتمرين ده.</div>') +
+      sessCard +
+      secTitle('السجل', null, null, sessionsOf(ex.id).length) +
+      (a.length ? '<div class="card">' + hist + '</div>' : '<div class="empty">مفيش مجموعات مسجلة للتمرين ده.</div>') +
       '</div>';
   }
 
@@ -371,10 +552,20 @@
       '</div>' +
       '<div class="card">' +
         '<div class="row"><div class="row-main"><div class="row-title">البيانات</div>' +
-        '<div class="row-sub num">' + db.exercises.length + ' تمرين · ' + db.sets.length + ' سجل وزن · ' + db.visits.length + ' يوم جيم</div></div></div>' +
+        '<div class="row-sub num">' + db.exercises.length + ' تمرين · ' + db.sets.length + ' مجموعة مسجلة · ' + db.visits.length + ' يوم جيم</div></div></div>' +
         '<button class="btn danger block" style="margin-top:12px" data-act="wipe">' + ic('trash') + 'امسح كل البيانات</button>' +
       '</div>' +
-      '<div class="card"><div class="sheet-note" style="margin:0">Lege Gym — نسخة ١. شغال أوفلاين بالكامل، مفيش سيرفر و لا حساب.</div></div>' +
+      '<div class="card">' +
+        '<div class="row"><div class="row-main"><div class="row-title">تايمر الراحة</div>' +
+        '<div class="row-sub">بيبدأ لوحده بعد كل مجموعة</div></div></div>' +
+        '<div class="picks" style="margin-top:10px">' + [45, 60, 90, 120, 180].map(v =>
+          '<button class="' + (restSecs() === v ? 'on' : '') + '" data-act="set-rest" data-v="' + v + '">' + v + ' ثانية</button>').join('') + '</div>' +
+        '<div class="row" style="margin-top:12px"><div class="row-main"><div class="row-title">صوت التنبيه</div>' +
+        '<div class="row-sub">صفير خفيف لما الراحة تخلص</div></div>' +
+        '<button class="btn ' + (db.settings.sound ? 'soft' : 'ghost') + ' sm" data-act="toggle-sound">' + (db.settings.sound ? 'شغال' : 'مقفول') + '</button></div>' +
+        '<div class="sheet-note">الراحة بتعد تنازلي و بتقفل لوحدها. لو مش عايز تستنى دوس «تخطي».</div>' +
+      '</div>' +
+      '<div class="card"><div class="sheet-note" style="margin:0">Lege Gym — نسخة ١.١ · مجموعات و تايمر راحة. شغال أوفلاين بالكامل، مفيش سيرفر و لا حساب.</div></div>' +
       '</div>';
   }
 
@@ -440,13 +631,19 @@
     const editing = !!sheet.sid;
     const old = editing ? db.sets.find(s => s.id === sheet.sid) : null;
     const last = ex ? lastSet(ex.id) : null;
-    const w = sheet.w != null ? sheet.w : (old ? old.w : (last ? last.w : 20));
-    const reps = sheet.r != null ? sheet.r : (old ? (old.r || '') : '');
+    const sess = ex && !editing ? todaySession(ex.id) : null;
+    const prev = sess && sess.sets.length ? sess.sets[sess.sets.length - 1] : null;
+    const nextN = editing ? ((old && old.n) || 1) : (sess ? Math.max.apply(null, sess.sets.map(s => s.n || 0)) + 1 : 1);
+    const target = ex ? Math.max(0, Number(ex.target) || 0) : 0;
+    const w = sheet.w != null ? sheet.w : (old ? old.w : (prev ? prev.w : (last ? last.w : 20)));
+    const reps = sheet.r != null ? sheet.r : (old ? (old.r || '') : (prev ? (prev.r || '') : ''));
     const date = sheet.d || (old ? old.d : todayStr());
-    return '<div class="sheet-head"><h3>' + (editing ? 'تعديل سجل' : 'سجّل وزن') + '</h3>' +
+    return '<div class="sheet-head"><h3>' + (editing ? 'تعديل المجموعة' : 'سجّل مجموعة') + '</h3>' +
         '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
       '<div style="margin-bottom:14px"><div style="font-size:15px;font-weight:700">' + esc(ex ? ex.name : '—') + '</div>' +
-        '<div class="row-sub">' + esc(g ? g.name : '') + (last && !editing ? ' · آخر وزن ' + fmtW(last.w) + ' كجم' : '') + '</div></div>' +
+        '<div class="row-sub">' + esc(g ? g.name : '') +
+          ' · المجموعة ' + nextN + (target && !editing ? ' من ' + target : '') +
+          (last && !editing ? ' · آخر وزن ' + fmtW(last.w) + ' كجم' : '') + '</div></div>' +
       '<div class="field" style="margin-bottom:8px"><label>الوزن (كجم)</label>' +
       '<div class="stepper">' +
         '<button class="step" data-act="w-step" data-d="-2.5" aria-label="ناقص">−</button>' +
@@ -454,19 +651,22 @@
         '<button class="step" data-act="w-step" data-d="2.5" aria-label="زود">+</button>' +
       '</div></div>' +
       '<div class="quick">' +
-        (last && !editing ? '<button data-act="w-set" data-v="' + last.w + '">زي آخر مرة · ' + fmtW(last.w) + '</button>' : '') +
+        (prev ? '<button data-act="w-set" data-v="' + prev.w + '">زي اللي فاتت · ' + fmtW(prev.w) + '</button>'
+              : (last && !editing ? '<button data-act="w-set" data-v="' + last.w + '">زي آخر مرة · ' + fmtW(last.w) + '</button>' : '')) +
         '<button data-act="w-set" data-v="20">20</button><button data-act="w-set" data-v="40">40</button>' +
         '<button data-act="w-set" data-v="60">60</button><button data-act="w-set" data-v="80">80</button>' +
       '</div>' +
-      '<div class="two" style="margin-top:14px">' +
-        '<div class="field"><label>التكرارات (اختياري)</label>' +
-          '<input class="input num" id="r" type="number" inputmode="numeric" min="0" placeholder="—" value="' + esc(reps) + '"></div>' +
-        '<div class="field"><label>التاريخ</label>' +
-          '<input class="input num" id="d" type="date" value="' + esc(date) + '" max="' + todayStr() + '"></div>' +
-      '</div>' +
-      '<button class="btn primary block" data-act="save-set">حفظ</button>' +
-      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-set" data-sid="' + sheet.sid + '">' + ic('trash') + 'امسح السجل ده</button>' : '') +
-      '<button class="btn ghost block" style="margin-top:8px" data-act="change-ex">غيّر التمرين</button>';
+      '<div class="field" style="margin-top:14px"><label>التكرارات</label>' +
+        '<input class="input num" id="r" type="number" inputmode="numeric" min="0" placeholder="مثال: 10" value="' + esc(reps) + '">' +
+        '<div class="picks" style="margin-top:8px">' +
+          [6, 8, 10, 12, 15].map(v => '<button data-act="r-set" data-v="' + v + '">' + v + '</button>').join('') +
+        '</div></div>' +
+      '<div class="field"><label>التاريخ</label>' +
+        '<input class="input num" id="d" type="date" value="' + esc(date) + '" max="' + todayStr() + '"></div>' +
+      '<button class="btn primary block" data-act="save-set">' + (editing ? 'حفظ التعديل' : 'حفظ المجموعة') + '</button>' +
+      (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-set" data-sid="' + sheet.sid + '">' + ic('trash') + 'امسح المجموعة</button>' : '') +
+      '<button class="btn ghost block" style="margin-top:8px" data-act="change-ex">غيّر التمرين</button>' +
+      (editing ? '' : '<div class="sheet-note">بعد الحفظ هيمشي تايمر الراحة لوحده.</div>');
   }
 
   function plistHTML(q) {
@@ -495,15 +695,19 @@
   function sheetEx() {
     const editing = sheet.mode === 'edit';
     const ex = editing ? E(sheet.eid) : null;
-    const gid = ex ? ex.gid : (sheet.gid || (db.groups[0] && db.groups[0].id) || '');
+    const gid = (ex && sheet.gid == null) ? ex.gid : (sheet.gid || (db.groups[0] && db.groups[0].id) || '');
     return '<div class="sheet-head"><h3>' + (editing ? 'تعديل تمرين' : 'تمرين جديد') + '</h3>' +
         '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
       '<div class="field"><label>اسم العضلة أو الجهاز</label>' +
-        '<input class="input" id="exname" placeholder="مثال: بنش مستوي / Lat Pulldown" autocomplete="off" value="' + esc(ex ? ex.name : '') + '"></div>' +
+        '<input class="input" id="exname" placeholder="مثال: بنش مستوي / Lat Pulldown" autocomplete="off" value="' + esc(sheet.name != null ? sheet.name : (ex ? ex.name : '')) + '"></div>' +
       '<div class="field"><label>المجموعة (العضلة)</label>' +
         '<select class="input" id="exgid">' + db.groups.map(g =>
           '<option value="' + g.id + '"' + (g.id === gid ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') +
         '</select></div>' +
+      '<div class="field"><label>هدف المجموعات في الجلسة</label>' +
+        '<div class="picks">' + [2, 3, 4, 5].map(v =>
+          '<button class="' + ((sheet.target || Number(ex ? ex.target : 3) || 3) === v ? 'on' : '') + '" data-act="ex-target" data-v="' + v + '">' + v + ' مجموعات</button>').join('') +
+        '</div></div>' +
       '<button class="btn ghost block" style="margin-bottom:10px" data-act="new-group" data-from="ex">' + ic('plus') + 'عضلة جديدة</button>' +
       '<button class="btn primary block" data-act="save-ex">' + (editing ? 'حفظ التعديل' : 'ضيف التمرين') + '</button>' +
       (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-ex" data-eid="' + ex.id + '">' + ic('trash') + 'امسح التمرين</button>' : '');
@@ -516,7 +720,7 @@
     return '<div class="sheet-head"><h3>' + (editing ? 'تعديل العضلة' : 'عضلة جديدة') + '</h3>' +
         '<button class="xbtn" data-act="close-sheet" aria-label="قفل">' + ic('x') + '</button></div>' +
       '<div class="field"><label>اسم المجموعة</label>' +
-        '<input class="input" id="gname" placeholder="مثال: صدر / باي / ظهر" autocomplete="off" value="' + esc(g ? g.name : '') + '"></div>' +
+        '<input class="input" id="gname" placeholder="مثال: صدر / باي / ظهر" autocomplete="off" value="' + esc(sheet.gname != null ? sheet.gname : (g ? g.name : '')) + '"></div>' +
       '<button class="btn primary block" data-act="save-group">حفظ</button>' +
       (editing ? '<button class="btn danger block" style="margin-top:8px" data-act="del-group" data-gid="' + g.id + '">' + ic('trash') + 'امسح المجموعة</button>' : '');
   }
@@ -570,6 +774,37 @@
       renderSheet();
     },
 
+    'add-set': el => {
+      const eid = el.dataset.eid;
+      const ex = E(eid);
+      if (!ex) return;
+      const sess = todaySession(eid);
+      const prev = sess && sess.sets.length ? sess.sets[sess.sets.length - 1] : lastSet(eid);
+      openSheet({ kind: 'log', step: 'form', eid: eid, sid: '', w: prev ? prev.w : null, r: prev ? (prev.r || '') : '', d: todayStr() });
+      setTimeout(() => { const i = document.getElementById('w'); if (i) i.select(); }, 240);
+    },
+
+    'rest-start': () => { ensureAudio(); startRest(restSecs()); },
+    'rest-skip': () => { stopRest(true); },
+    'rest-add': () => { addRest(15); },
+    'set-rest': el => {
+      db.settings.restSec = Number(el.dataset.v) || 90;
+      save(); render(); toast('الراحة بقت ' + db.settings.restSec + ' ثانية');
+    },
+    'toggle-sound': () => {
+      db.settings.sound = !db.settings.sound;
+      save(); render();
+      if (db.settings.sound) beep(1);
+    },
+    'ex-target': el => {
+      const v = Number(el.dataset.v) || 3;
+      sheet.target = v;
+      document.querySelectorAll('[data-act="ex-target"]').forEach(b => {
+        b.classList.toggle('on', Number(b.dataset.v) === v);
+      });
+    },
+    'r-set': el => { const inp = document.getElementById('r'); if (inp) inp.value = el.dataset.v; },
+
     'w-step': el => {
       const inp = document.getElementById('w');
       if (!inp) return;
@@ -588,15 +823,28 @@
       if (!isFinite(w) || w <= 0) { toast('اكتب الوزن'); if (wi) wi.focus(); return; }
       const r = ri && ri.value !== '' ? parseInt(ri.value, 10) : null;
       const d = (di && di.value) || todayStr();
+
       if (sheet.sid) {
         const s = db.sets.find(x => x.id === sheet.sid);
         if (s) { s.w = w; s.r = r; s.d = d; s.t = Date.now(); }
-        toast('اتعدل');
-      } else {
-        db.sets.push({ id: uid('s'), eid: ex.id, w: w, r: r, d: d, t: Date.now() });
-        toast('اتسجل ✓');
+        save(); closeSheet(); render(); toast('اتعدلت');
+        return;
       }
+
+      /* add the set to today's session, or open a new one for that date */
+      const all = sessionsOf(ex.id);
+      let grp = null;
+      for (let i = all.length - 1; i >= 0; i--) if (all[i].d === d) { grp = all[i]; break; }
+      const n = grp ? Math.max.apply(null, grp.sets.map(x => x.n || 0)) + 1 : 1;
+      const sessId = grp ? grp.id : uid('w');
+      db.sets.push({ id: uid('s'), eid: ex.id, w: w, r: r, d: d, t: Date.now(), sess: sessId, n: n });
       save(); closeSheet(); render();
+      if (d === todayStr()) {
+        startRest(restSecs());
+        toast('المجموعة ' + n + ' اتسجلت ✓');
+      } else {
+        toast('اتسجلت ✓');
+      }
     },
 
     'del-set': el => {
@@ -632,10 +880,10 @@
       if (!gid) { toast('اختار مجموعة'); return; }
       if (sheet.mode === 'edit') {
         const ex = E(sheet.eid);
-        if (ex) { ex.name = name; ex.gid = gid; }
+        if (ex) { ex.name = name; ex.gid = gid; if (sheet.target) ex.target = sheet.target; }
         save(); closeSheet(); render(); toast('اتعدل');
       } else {
-        const ex = { id: uid('e'), gid: gid, name: name, created: Date.now() };
+        const ex = { id: uid('e'), gid: gid, name: name, created: Date.now(), target: sheet.target || 3 };
         db.exercises.push(ex);
         save();
         sheet = { kind: 'log', step: 'form', eid: ex.id, sid: '', w: null, r: '', d: '' };
@@ -778,10 +1026,10 @@
   });
 
   document.addEventListener('input', e => {
-    if (e.target && e.target.id === 'pq' && sheet) {
-      sheet.q = e.target.value;
-      refreshList();
-    }
+    if (!e.target || !sheet) return;
+    if (e.target.id === 'pq') { sheet.q = e.target.value; refreshList(); }
+    if (e.target.id === 'exname') sheet.name = e.target.value;
+    if (e.target.id === 'gname') sheet.gname = e.target.value;
   });
 
   fab.addEventListener('click', () => {

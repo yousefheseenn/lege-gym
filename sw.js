@@ -1,5 +1,5 @@
 /* Lege Gym service worker — caches everything on first load so the app opens offline. */
-const CACHE = 'legegym-v2';
+const CACHE = 'legegym-v3';
 const ASSETS = [
   './',
   './index.html',

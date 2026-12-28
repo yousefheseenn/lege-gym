@@ -381,3 +381,74 @@ select.input{appearance:none;background-image:none}
 @media (prefers-reduced-motion:reduce){
   *{transition:none!important;animation:none!important}
 }
+
+/* ---------- session card (today's sets) ---------- */
+.session{border-color:rgba(201,244,92,.16)}
+.sess-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.sess-title{display:flex;align-items:baseline;gap:7px;margin-top:7px}
+.sess-n{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.sess-nk{font-size:13px;font-weight:600;color:var(--ink-2)}
+.sess-of{font-size:11.5px;font-weight:600;color:var(--ink-3)}
+.sess-vol{font-size:10.5px;color:var(--ink-3);text-align:end;line-height:1.5;font-weight:600}
+.sess-vol b{display:block;font-size:13px;font-weight:700;color:var(--ink)}
+.sess-bar{height:5px;border-radius:99px;background:var(--field);overflow:hidden;margin:13px 0 2px;border:1px solid var(--line)}
+.sess-bar i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .3s ease}
+.sess-sets{margin-top:6px}
+.sess-empty{font-size:12.5px;color:var(--ink-3);padding:14px 0 6px;text-align:center;line-height:1.7}
+.srow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0;padding-bottom:2px}
+.snum{
+  width:24px;height:24px;border-radius:8px;flex:none;display:grid;place-items:center;
+  background:var(--surface-2);border:1px solid var(--line);
+  font-size:11.5px;font-weight:700;color:var(--ink-2);
+}
+.smain{flex:1 1 auto;display:flex;align-items:baseline;gap:9px;min-width:0}
+.sw{font-size:16px;font-weight:700;letter-spacing:-.02em}
+.sw small{font-size:10.5px;font-weight:600;color:var(--ink-3);margin-inline-start:2px;letter-spacing:0}
+.sr{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.sess-actions{display:flex;gap:8px;margin-top:14px}
+.sess-actions .btn.primary{flex:1 1 auto}
+.hgroup{padding:0 0 8px;border-bottom:1px solid var(--line)}
+.hgroup:last-child{border-bottom:0;padding-bottom:0}
+.hhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:11px 0 2px}
+.hhead .hd{font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.hhead .hc{font-size:11px;font-weight:600;color:var(--ink-3)}
+
+/* ---------- rest timer ---------- */
+#rest{
+  position:fixed;inset-inline:0;bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));
+  z-index:55;display:flex;justify-content:center;padding:0 20px;pointer-events:none;
+  opacity:0;transform:translateY(10px);
+  transition:opacity .2s ease,transform .22s cubic-bezier(.22,.8,.2,1);
+}
+#rest.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.rest-in{
+  display:flex;align-items:center;gap:10px;width:100%;max-width:430px;
+  background:#171d22;border:1px solid var(--line-2);border-radius:16px;padding:8px 10px;
+  box-shadow:0 18px 36px -18px rgba(0,0,0,.9);
+}
+.rest-ring{position:relative;width:40px;height:40px;flex:none;display:grid;place-items:center}
+.rest-ring svg{position:absolute;inset:0;width:40px;height:40px;transform:rotate(-90deg)}
+.rest-ring circle{fill:none;stroke-width:3.2;stroke-linecap:round}
+.rest-ring .bg{stroke:#242c33}
+.rest-ring .fg{stroke:var(--acc);transition:stroke-dashoffset .25s linear}
+.rest-time{position:relative;font-size:11.5px;font-weight:700;letter-spacing:-.02em}
+.rest-txt{flex:1 1 auto;min-width:0}
+.rest-k{font-size:12.5px;font-weight:700}
+.rest-v{font-size:10.5px;color:var(--ink-3);margin-top:1px}
+.rest-plus,.rest-skip{flex:none;border-radius:10px;padding:8px 11px;font-size:11.5px;font-weight:700}
+.rest-plus{background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2)}
+.rest-skip{background:transparent;border:1px solid var(--line-2);color:var(--ink)}
+#rest.done .rest-in{border-color:rgba(201,244,92,.5);background:#1a2117}
+#rest.done .rest-ring .fg{stroke:var(--ok)}
+#rest.done .rest-k{color:var(--acc)}
+body.has-rest #toast{bottom:calc(var(--nav-h) + 74px + env(safe-area-inset-bottom))}
+
+/* ---------- choice chips ---------- */
+.picks{display:flex;gap:6px;flex-wrap:wrap}
+.picks button{
+  padding:7px 11px;border-radius:9px;background:var(--surface-2);
+  border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink-2);
+  transition:border-color .15s ease,color .15s ease,background .15s ease;
+}
+.picks button.on{background:rgba(201,244,92,.12);border-color:rgba(201,244,92,.45);color:var(--acc)}
